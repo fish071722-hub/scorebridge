@@ -84,7 +84,8 @@ Chord symbols printed above the staff are not read.
 View options (2026-12-30): size (50–200%), measures per system (auto / 1–8) and "show all staves"
 apply to both renderers (`renderers/viewOptions.ts`). Full-score view comes from staff OMR parts only;
 percussion is shown as X in Jianpu. MusicXML export and playback still use the selected part.
-Web deployment: `npm run build` produces a static `dist/` that any static host can serve (not deployed yet).
+Web deployment: https://fish071722-hub.github.io/scorebridge/ (repo fish071722-hub/scorebridge).
+Every push to `main` redeploys through `.github/workflows/deploy-pages.yml`.
 
 Remaining gaps:
 - Time signature is read from the first system (`timeSignature.ts`, templates via `npm run omr:templates`):
