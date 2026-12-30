@@ -21,6 +21,35 @@ export interface Translations {
   tempoLabel: string;
   clefLabel: string;
   partLabel: string;
+  chordBarLabel: string;
+  chordPrev: string;
+  chordNext: string;
+  chordSlot: (n: number) => string;
+  chordPut: (n: number) => string;
+  chordClearMeasure: string;
+  chordStaffShow: string;
+  chordStaffHide: string;
+  chordUnknown: (text: string) => string;
+  textSize: string;
+  undo: string;
+  redo: string;
+  editHint: string;
+  editMeasure: (n: number) => string;
+  editWholeChord: string;
+  editChordTone: (n: number, degree: number) => string;
+  editPitchUp: string;
+  editPitchDown: string;
+  editOctave: string;
+  editAccidental: string;
+  editDuration: string;
+  editDot: string;
+  editRest: string;
+  editAddTone: string;
+  editRemoveTone: string;
+  editInsert: string;
+  editDelete: string;
+  editClose: string;
+  editBeats: (have: number, want: number) => string;
   clefPercussion: string;
   zoomLabel: string;
   perSystemLabel: string;
@@ -91,6 +120,35 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     tempoLabel: '템포 (♩=BPM)',
     clefLabel: '음자리표',
     partLabel: '파트 (합주보의 몇 번째 단)',
+    chordBarLabel: '코드',
+    chordPrev: '이전 마디',
+    chordNext: '다음 마디',
+    chordSlot: (n) => `코드 ${n}번 칸`,
+    chordPut: (n) => `${n}번 칸에 넣기`,
+    chordClearMeasure: '마디 코드 지우기',
+    chordStaffShow: '코드 구성음 만들기',
+    chordStaffHide: '코드 구성음 숨기기',
+    chordUnknown: (text) => `"${text}" 코드는 인식하지 못했습니다`,
+    textSize: '화면 글씨 크기',
+    undo: '실행 취소',
+    redo: '다시 실행',
+    editHint: '악보의 음표를 누르면 고칠 수 있습니다',
+    editMeasure: (n) => `${n}마디`,
+    editWholeChord: '화음 전체',
+    editChordTone: (n, d) => `화음 ${n}번 음 (${d})`,
+    editPitchUp: '음 올리기',
+    editPitchDown: '음 내리기',
+    editOctave: '옥타브',
+    editAccidental: '임시표',
+    editDuration: '길이',
+    editDot: '점',
+    editRest: '쉼표',
+    editAddTone: '화음에 추가',
+    editRemoveTone: '화음에서 빼기',
+    editInsert: '음표 추가',
+    editDelete: '삭제',
+    editClose: '닫기',
+    editBeats: (have, want) => `마디 박자 ${have} / ${want}`,
     clefPercussion: '타악기 음자리표',
     zoomLabel: '악보 크기',
     perSystemLabel: '한 줄 마디 수',
@@ -161,6 +219,35 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     tempoLabel: '速度 (♩=BPM)',
     clefLabel: '谱号',
     partLabel: '声部（总谱中的第几行）',
+    chordBarLabel: '和弦',
+    chordPrev: '上一小节',
+    chordNext: '下一小节',
+    chordSlot: (n) => `和弦第${n}格`,
+    chordPut: (n) => `填入第${n}格`,
+    chordClearMeasure: '清除本小节和弦',
+    chordStaffShow: '生成和弦组成音',
+    chordStaffHide: '隐藏和弦组成音',
+    chordUnknown: (text) => `无法识别和弦 "${text}"`,
+    textSize: '界面字体大小',
+    undo: '撤销',
+    redo: '重做',
+    editHint: '点击乐谱中的音符即可修改',
+    editMeasure: (n) => `第${n}小节`,
+    editWholeChord: '整个和弦',
+    editChordTone: (n, d) => `和弦第${n}个音 (${d})`,
+    editPitchUp: '升高一级',
+    editPitchDown: '降低一级',
+    editOctave: '八度',
+    editAccidental: '临时记号',
+    editDuration: '时值',
+    editDot: '附点',
+    editRest: '休止符',
+    editAddTone: '和弦加音',
+    editRemoveTone: '和弦减音',
+    editInsert: '添加音符',
+    editDelete: '删除',
+    editClose: '关闭',
+    editBeats: (have, want) => `小节拍数 ${have} / ${want}`,
     clefPercussion: '打击乐谱号',
     zoomLabel: '乐谱大小',
     perSystemLabel: '每行小节数',
@@ -231,6 +318,35 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     tempoLabel: 'Tempo (♩=BPM)',
     clefLabel: 'Clef',
     partLabel: 'Part (staff in the full score)',
+    chordBarLabel: 'Chords',
+    chordPrev: 'Previous measure',
+    chordNext: 'Next measure',
+    chordSlot: (n) => `Chord slot ${n}`,
+    chordPut: (n) => `Put in slot ${n}`,
+    chordClearMeasure: 'Clear measure chords',
+    chordStaffShow: 'Make chord-tone staff',
+    chordStaffHide: 'Hide chord-tone staff',
+    chordUnknown: (text) => `Chord "${text}" not recognised`,
+    textSize: 'Interface text size',
+    undo: 'Undo',
+    redo: 'Redo',
+    editHint: 'Click a note on a sheet to correct it',
+    editMeasure: (n) => `Measure ${n}`,
+    editWholeChord: 'Whole chord',
+    editChordTone: (n, d) => `Chord note ${n} (${d})`,
+    editPitchUp: 'Pitch up',
+    editPitchDown: 'Pitch down',
+    editOctave: 'Octave',
+    editAccidental: 'Accidental',
+    editDuration: 'Length',
+    editDot: 'Dot',
+    editRest: 'Rest',
+    editAddTone: 'Add to chord',
+    editRemoveTone: 'Remove from chord',
+    editInsert: 'Add note',
+    editDelete: 'Delete',
+    editClose: 'Close',
+    editBeats: (have, want) => `Beats ${have} / ${want}`,
     clefPercussion: 'Percussion clef',
     zoomLabel: 'Size',
     perSystemLabel: 'Measures per line',

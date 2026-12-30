@@ -1,4 +1,4 @@
-import { parseChordSymbol } from './chords';
+import { CHORD_SLOTS, parseChordSymbol } from './chords';
 import { durationToBeats, jianpuToWestern, ScoreIR } from './types';
 
 class ScoreAudioPlayer {
@@ -50,16 +50,20 @@ class ScoreAudioPlayer {
         time += durSec;
       }
 
-      // If this measure has a chord symbol over a melody (not already voiced), play soft chord accompaniment
+      // Chord symbols over a melody (not already voiced) play as soft accompaniment,
+      // each from its quarter of the bar until the next one
       const alreadyVoiced = measure.events.some((e) => e.chordTones && e.chordTones.length > 1);
-      if (measure.chord && !alreadyVoiced && measureDurSec > 0) {
-        const parsed = parseChordSymbol(measure.chord);
-        if (parsed) {
-          for (const midi of parsed.midiNotes) {
+      if (measure.chords && !alreadyVoiced && measureDurSec > 0) {
+        const starts = measure.chords
+          .map((symbol, slot) => ({ symbol, at: (slot / CHORD_SLOTS) * measureDurSec }))
+          .filter((c) => c.symbol);
+        starts.forEach((chord, n) => {
+          const length = (starts[n + 1]?.at ?? measureDurSec) - chord.at;
+          for (const midi of parseChordSymbol(chord.symbol)?.midiNotes ?? []) {
             const freq = 440 * Math.pow(2, (midi - 12 - 69) / 12);
-            this.scheduleTone(freq, measureStartTime, measureDurSec * 0.9, 0.06);
+            this.scheduleTone(freq, measureStartTime + chord.at, length * 0.9, 0.06);
           }
-        }
+        });
       }
     }
 

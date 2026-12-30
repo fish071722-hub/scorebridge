@@ -1,4 +1,4 @@
-import { chordToneNames, NoteNameStyle, prettyChord } from '../core/chords';
+import { CHORD_SLOTS, chordToneNames, NoteNameStyle, prettyChord } from '../core/chords';
 import { Accidental, durationToBeats, Measure, NoteDuration, NoteEvent, ScoreIR } from '../core/types';
 import { autoMeasuresPerSystem, ViewOptions } from './viewOptions';
 
@@ -66,7 +66,8 @@ export function renderJianpuSvg(
   const layouts = scores.map((part) => {
     const maxStack = Math.max(1, ...part.measures.flatMap((m) => m.events.map((e) => e.chordTones?.length || 1)));
     const hasStackedChords = maxStack > 1;
-    const hasAnyChords = hasStackedChords || part.measures.some((m) => !!m.chord);
+    const hasAnyChords =
+      hasStackedChords || (part === score && scores.some((p) => p.measures.some((m) => !!m.chords)));
     const stackExtra = hasStackedChords ? (maxStack - 1) * STACK_STEP + 14 : 0;
     const baseOffset = (hasAnyChords ? 58 : 42) + stackExtra;
     const height = (full ? (hasAnyChords ? 92 : 72) : hasAnyChords ? 124 : 104) + stackExtra;
@@ -79,10 +80,12 @@ export function renderJianpuSvg(
     const slots = scores.map((p) =>
       (p.measures[c]?.events ?? []).reduce((n, e) => n + 1 + dashCount(e), 0)
     );
-    needed.push(Math.max(1, ...slots) * 21 + 24);
+    // chords on later beats need room beside each other
+    const spread = scores.some((p) => (p.measures[c]?.chords?.length ?? 0) > 1);
+    needed.push(Math.max(spread ? 7 : 1, ...slots) * 21 + 24);
   }
 
-  let layoutW = Math.max(360, pageWidth / zoom);
+  let layoutW = Math.max(260, pageWidth / zoom);
   const fixed = view.measuresPerSystem || 0;
   const perRow = fixed || autoMeasuresPerSystem(zoom);
   const rows: number[][] = [];
@@ -95,8 +98,8 @@ export function renderJianpuSvg(
       widest = next;
       count++;
     }
-    // A chosen line length is always honoured: the page grows and the print gets smaller
-    if (fixed) layoutW = Math.max(layoutW, widest * Math.min(fixed, measureCount) + marginX * 2);
+    // A chosen line length (or one wide measure) is always honoured: the sheet grows wider
+    layoutW = Math.max(layoutW, widest * (fixed ? Math.min(fixed, measureCount) : count) + marginX * 2);
     rows.push(Array.from({ length: count }, (_, i) => start + i));
     start += count;
   }
@@ -106,7 +109,7 @@ export function renderJianpuSvg(
   const parts: string[] = [];
 
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${pageWidth}" height="${Math.round((totalH * pageWidth) / layoutW)}" viewBox="0 0 ${layoutW} ${totalH}" style="background:#ffffff;font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;">`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(layoutW * zoom)}" height="${Math.round(totalH * zoom)}" viewBox="0 0 ${layoutW} ${totalH}" style="background:#ffffff;font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;">`
   );
 
   // Title
@@ -122,7 +125,7 @@ export function renderJianpuSvg(
     .join(' · ');
   if (metaRight) {
     parts.push(
-      `<text x="${layoutW - marginX}" y="62" text-anchor="end" font-size="13" fill="#4b5563">${escapeHtml(
+      `<text x="${layoutW - marginX}" y="${layoutW < 420 ? 52 : 62}" text-anchor="end" font-size="13" fill="#4b5563">${escapeHtml(
         metaRight
       )}</text>`
     );
@@ -177,6 +180,7 @@ export function renderJianpuSvg(
     }
 
     scores.forEach((part, partIdx) => rowMeasures.forEach((column, mIdx) => {
+      const hits: string[] = [];
       const measure: Measure | undefined = part.measures[column];
       if (!measure) return;
       const baseY = bases[partIdx];
@@ -184,20 +188,6 @@ export function renderJianpuSvg(
       const percussion = part.clef === 'percussion';
       const mx = marginX + mIdx * measureW;
       const mxEnd = mx + measureW;
-
-      // Chord symbol above measure (clear of stacked chord tones) + spelled tone names
-      if (measure.chord) {
-        const chordY = baseY - 34 - stackExtra;
-        const names = chordToneNames(measure.chord, noteNameStyle);
-        const namesSpan = names.length
-          ? `<tspan dx="6" font-size="11" font-weight="500" fill="#64748b">${escapeHtml(names.join('·'))}</tspan>`
-          : '';
-        parts.push(
-          `<text x="${mx + 10}" y="${chordY}" font-size="14" font-weight="700" fill="#0369a1">${escapeHtml(
-            prettyChord(measure.chord)
-          )}${namesSpan}</text>`
-        );
-      }
 
       // Subtle indicator above measures that were automatically re-checked for beat/spacing alignment
       if (measure.rechecked) {
@@ -237,6 +227,33 @@ export function renderJianpuSvg(
           ? mx + padLeft + 8 + (innerW - 8) * (slot.beat / Math.max(barTotal, beat))
           : mx + padLeft + slotW * (sIdx + 0.5);
         slot.width = slotW;
+      });
+
+      // Click targets for correcting notes: "part:measure:event"
+      let eventIndex = 0;
+      for (const slot of slots) {
+        if (slot.kind !== 'event' || !slot.event) continue;
+        const stack = ((slot.event.chordTones?.length || 1) - 1) * STACK_STEP;
+        const w = Math.max(14, Math.min(26, slot.width));
+        hits.push(
+          `<rect class="note-hit" data-note="${partIdx}:${column}:${eventIndex++}" x="${slot.x - w / 2}" y="${baseY - 26 - stack}" width="${w}" height="${42 + stack}" rx="4" fill="transparent" stroke="none"/>`
+        );
+      }
+
+      // Chord symbols above the top staff, at their quarter of the bar
+      const chords = partIdx === 0 ? scores.map((p) => p.measures[column]?.chords).find(Boolean) : undefined;
+      chords?.forEach((chord, slot) => {
+        if (!chord) return;
+        const x = mx + padLeft + (innerW * slot) / CHORD_SLOTS;
+        const names = chords.length === 1 ? chordToneNames(chord, noteNameStyle) : [];
+        const namesSpan = names.length
+          ? `<tspan dx="6" font-size="11" font-weight="500" fill="#64748b">${escapeHtml(names.join('·'))}</tspan>`
+          : '';
+        parts.push(
+          `<text x="${x - 2}" y="${baseY - 34 - stackExtra}" font-size="${chords.length > 1 ? 12.5 : 14}" font-weight="700" fill="#0369a1">${escapeHtml(
+            prettyChord(chord)
+          )}${namesSpan}</text>`
+        );
       });
 
       // Draw slots
@@ -366,6 +383,7 @@ export function renderJianpuSvg(
 
       // Right barline
       drawBarline(parts, mxEnd, baseY, measure.barlineRight || 'single');
+      parts.push(...hits);
     }));
   });
 

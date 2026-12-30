@@ -12,7 +12,7 @@ import {
   StaveTie,
   Voice
 } from 'vexflow';
-import { chordToneNames, NoteNameStyle, prettyChord } from '../core/chords';
+import { CHORD_SLOTS, chordToneNames, NoteNameStyle, prettyChord } from '../core/chords';
 import { jianpuToWestern, Measure, NoteDuration, ScoreIR } from '../core/types';
 import { autoMeasuresPerSystem, ViewOptions } from './viewOptions';
 
@@ -146,7 +146,7 @@ export function renderStaffToElement(
 
   const marginX = 28;
   const headerH = 74;
-  const hasAnyChords = scores.some((p) => p.measures.some((m) => !!m.chord));
+  const hasAnyChords = scores.some((p) => p.measures.some((m) => !!m.chords));
   const staveGap = 92;
   const rowH = full ? staveGap * scores.length + 40 : hasAnyChords ? 148 : 136;
   const firstExtra = (rowIdx: number) => (rowIdx === 0 ? 78 : 54);
@@ -156,11 +156,13 @@ export function renderStaffToElement(
   // Width each measure needs, including breathing room beside the barlines
   const needed: number[] = [];
   for (let c = 0; c < measureCount; c++) {
-    needed.push(minNotesWidth(built.map((part) => part[c]?.vexNotes ?? []), score) * 1.15 + 30);
+    // chords on later beats need room beside each other
+    const spread = scores.some((p) => (p.measures[c]?.chords?.length ?? 0) > 1);
+    needed.push(Math.max(minNotesWidth(built.map((part) => part[c]?.vexNotes ?? []), score) * 1.15 + 30, spread ? 170 : 0));
   }
 
   // The layout is done in unscaled units; zoom shrinks or widens the page it is laid out on
-  let layoutW = Math.max(360, pageWidth / zoom);
+  let layoutW = Math.max(260, pageWidth / zoom);
   const fixed = view.measuresPerSystem || 0;
   const perRow = fixed || autoMeasuresPerSystem(zoom);
   const rows: number[][] = [];
@@ -173,8 +175,8 @@ export function renderStaffToElement(
       widest = next;
       count++;
     }
-    // A chosen line length is always honoured: the page grows and the print gets smaller
-    if (fixed) layoutW = Math.max(layoutW, widest * Math.min(fixed, measureCount) + marginX * 2 + 78);
+    // A chosen line length (or one wide measure) is always honoured: the sheet grows wider
+    layoutW = Math.max(layoutW, widest * (fixed ? Math.min(fixed, measureCount) : count) + marginX * 2 + 78);
     rows.push(Array.from({ length: count }, (_, i) => start + i));
     start += count;
   }
@@ -286,20 +288,23 @@ export function renderStaffToElement(
         join(StaveConnector.type.SINGLE_RIGHT);
       }
 
-      // Chord symbol above the measure, taken from the top part that has one
-      const chord = scores.map((p) => p.measures[column]?.chord).find(Boolean);
-      if (chord && svgEl) {
+      // Chord symbols at their quarter of the bar, taken from the first part that has any
+      const chords = scores.map((p) => p.measures[column]?.chords).find(Boolean);
+      chords?.forEach((chord, slot) => {
+        if (!chord || !svgEl) return;
         const ns = 'http://www.w3.org/2000/svg';
         const chordEl = document.createElementNS(ns, 'text');
-        const chordX = mIdx === 0 ? curX + extra + 8 : curX + 10;
+        const from = mIdx === 0 ? noteStart : curX + 10;
+        const chordX = from + ((curX + staveW - from) * slot) / CHORD_SLOTS;
         chordEl.setAttribute('x', String(chordX));
         chordEl.setAttribute('y', String(y + 20));
-        chordEl.setAttribute('font-size', '14');
+        chordEl.setAttribute('font-size', chords.length > 1 ? '12.5' : '14');
         chordEl.setAttribute('font-weight', '700');
         chordEl.setAttribute('font-family', sans);
         chordEl.setAttribute('fill', '#0369a1');
+        chordEl.setAttribute('stroke', 'none');
         chordEl.textContent = prettyChord(chord);
-        const names = chordToneNames(chord, noteNameStyle);
+        const names = chords.length === 1 ? chordToneNames(chord, noteNameStyle) : [];
         if (names.length) {
           const tspan = document.createElementNS(ns, 'tspan');
           tspan.setAttribute('dx', '6');
@@ -310,7 +315,7 @@ export function renderStaffToElement(
           chordEl.appendChild(tspan);
         }
         svgEl.appendChild(chordEl);
-      }
+      });
 
       try {
         const playing = staves
@@ -325,6 +330,23 @@ export function renderStaffToElement(
           formatter.format(voices, availW);
           playing.forEach((p, i) => {
             voices[i].draw(ctx, p.stave);
+            // Click targets for correcting notes: "part:measure:event"
+            const partIdx = staves.indexOf(p.stave);
+            p.built.vexNotes.forEach((note, eventIdx) => {
+              if (!svgEl) return;
+              const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+              const top = p.stave.getYForLine(-1.5);
+              hit.setAttribute('class', 'note-hit');
+              hit.setAttribute('data-note', `${partIdx}:${column}:${eventIdx}`);
+              hit.setAttribute('x', String(note.getAbsoluteX() - 6));
+              hit.setAttribute('y', String(top));
+              hit.setAttribute('width', '24');
+              hit.setAttribute('height', String(p.stave.getYForLine(5.5) - top));
+              hit.setAttribute('rx', '4');
+              hit.setAttribute('fill', 'transparent');
+              hit.setAttribute('stroke', 'none'); // the SVG root sets a stroke
+              svgEl.appendChild(hit);
+            });
             beams[i].forEach((b) => b.setContext(ctx).draw());
             p.built.tiePairs.forEach(([first, last]) => {
               new StaveTie({
@@ -346,11 +368,11 @@ export function renderStaffToElement(
     });
   });
 
-  // Display at the page width: viewBox keeps the layout, width/height give the zoom
+  // viewBox keeps the layout; width/height magnify it by the zoom
   if (svgEl) {
     svgEl.setAttribute('viewBox', `0 0 ${layoutW} ${totalH}`);
-    svgEl.setAttribute('width', String(pageWidth));
-    svgEl.setAttribute('height', String(Math.round((totalH * pageWidth) / layoutW)));
+    svgEl.setAttribute('width', String(Math.round(layoutW * zoom)));
+    svgEl.setAttribute('height', String(Math.round(totalH * zoom)));
   }
 
   return container.innerHTML;

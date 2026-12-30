@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ALargeSmall,
   ArrowLeftRight,
   Download,
   FileCode2,
@@ -14,6 +15,9 @@ import {
 import { audioPlayer } from './core/audioPlayer';
 import {
   applyChordsToExistingScore,
+  buildChordToneScore,
+  copyChords,
+  trimChords,
   buildChordSheetScore,
   CHORD_QUALITIES,
   CHORD_ROOTS,
@@ -29,6 +33,10 @@ import { autoDetectScoreType } from './core/omr/imageUtils';
 import { recognizeJianpuCanvas } from './core/omr/jianpuOmr';
 import { loadImageToCanvas, renderPdfPage } from './core/omr/pdfLoader';
 import { OmrPart, recognizeStaffCanvas } from './core/omr/staffOmr';
+import { changeNote, deleteNote, insertNoteAfter, neighbourNote, NoteChange, NoteRef } from './core/noteEdit';
+import { ChordBar } from './components/ChordBar';
+import { NoteBar } from './components/NoteBar';
+import { useHistory } from './hooks/useHistory';
 import { getKeyInfoByTonic, KEY_LIST, ScoreIR } from './core/types';
 import { AppLang, TRANSLATIONS } from './i18n/translations';
 import { renderJianpuSvg } from './renderers/jianpuSvg';
@@ -47,7 +55,19 @@ function loadInitialLang(): AppLang {
   return 'ko';
 }
 
-const NARROW_QUERY = '(max-width: 760px)';
+// Saved files are laid out to a fixed page width, whatever the screen size
+const EXPORT_WIDTH = 840;
+
+const UI_SCALES = [0.9, 1, 1.15, 1.3, 1.5];
+
+function loadUiScale(): number {
+  try {
+    const saved = Number(localStorage.getItem('scorebridge_ui_scale'));
+    return UI_SCALES.includes(saved) ? saved : 1;
+  } catch {
+    return 1;
+  }
+}
 
 function loadViewOptions(): Required<ViewOptions> {
   try {
@@ -89,6 +109,17 @@ export default function App() {
   const [parts, setParts] = useState<OmrPart[]>([]);
   const [partIndex, setPartIndex] = useState<number>(0);
 
+  // Text size of the interface (menus, buttons, hints); the sheets have their own size control
+  const [uiScale, setUiScale] = useState<number>(loadUiScale);
+  const changeUiScale = (next: number) => {
+    setUiScale(next);
+    try {
+      localStorage.setItem('scorebridge_ui_scale', String(next));
+    } catch {
+      // ignore
+    }
+  };
+
   // Sheet view: notation size, line length, and whether every staff is shown together
   const [view, setView] = useState<Required<ViewOptions>>(loadViewOptions);
   const [showAllParts, setShowAllParts] = useState<boolean>(false);
@@ -102,20 +133,24 @@ export default function App() {
     }
   };
 
-  // Phones lay the sheets out on a narrower page so the notes stay readable
-  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  // On screen the sheets are laid out to the pane's width, so 100% is natural size on any device
+  const staffScrollRef = useRef<HTMLDivElement>(null);
+  const [pageWidth, setPageWidth] = useState(EXPORT_WIDTH);
   useEffect(() => {
-    const query = window.matchMedia(NARROW_QUERY);
-    const update = () => setNarrow(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
+    const pane = staffScrollRef.current;
+    if (!pane) return;
+    const observer = new ResizeObserver(() => {
+      const style = getComputedStyle(pane);
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      // 16 = the paper's own padding
+      setPageWidth(Math.max(240, Math.floor(pane.clientWidth - padding - 16)));
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
   }, []);
-  const pageWidth = narrow ? 420 : 840;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const staffContainerRef = useRef<HTMLDivElement | null>(null);
-  const staffSvgRef = useRef<string>('');
 
   const handleLangChange = (nextLang: AppLang) => {
     setLang(nextLang);
@@ -133,21 +168,29 @@ export default function App() {
   );
 
   const noteNameStyle = lang === 'ko' ? 'ko' : 'letter';
+  // The measure whose chords are being edited, and the extra staff spelling them out
+  const [chordMeasure, setChordMeasure] = useState(0);
+  const [showChordStaff, setShowChordStaff] = useState(false);
+  const chordIndex = Math.min(chordMeasure, Math.max(0, score.measures.length - 1));
+  const fullView = showAllParts && parts.length > 1;
+
   // In full-score view the other parts follow the key, time and tempo of the one being edited
   const shownScores = useMemo(() => {
-    if (!showAllParts || parts.length < 2) return [score];
-    return parts.map((part, i) =>
-      i === partIndex
-        ? score
-        : {
-            ...part.score,
-            title: score.title,
-            keySignature: score.keySignature,
-            timeSignature: score.timeSignature,
-            tempo: score.tempo
-          }
-    );
-  }, [showAllParts, parts, partIndex, score]);
+    const shown = !fullView
+      ? [score]
+      : parts.map((part, i) =>
+          i === partIndex
+            ? score
+            : {
+                ...copyChords(score, part.score),
+                title: score.title,
+                keySignature: score.keySignature,
+                timeSignature: score.timeSignature,
+                tempo: score.tempo
+              }
+        );
+    return showChordStaff ? [...shown, buildChordToneScore(score)] : shown;
+  }, [fullView, showChordStaff, parts, partIndex, score]);
 
   const jianpuSvg = useMemo(
     () => renderJianpuSvg(shownScores, pageWidth, noteNameStyle, view),
@@ -156,7 +199,7 @@ export default function App() {
 
   useEffect(() => {
     if (staffContainerRef.current) {
-      staffSvgRef.current = renderStaffToElement(
+      renderStaffToElement(
         staffContainerRef.current,
         shownScores,
         pageWidth,
@@ -171,6 +214,8 @@ export default function App() {
   }, []);
 
   const handleJianpuEditorChange = (nextText: string) => {
+    history.tag('typing');
+    select(null);
     setJianpuText(nextText);
     try {
       const parsed = parseJianpuText(nextText);
@@ -180,6 +225,125 @@ export default function App() {
     }
   };
 
+  // Undo / redo covers the score and the file it came from
+  const history = useHistory(
+    { score, jianpuText, parts, partIndex, sourcePreviewUrl, sourceFileName, pdfBuffer, pdfPage, pdfTotalPages },
+    (s) => {
+      setScore(s.score);
+      setJianpuText(s.jianpuText);
+      setParts(s.parts);
+      setPartIndex(s.partIndex);
+      setSourcePreviewUrl(s.sourcePreviewUrl);
+      setSourceFileName(s.sourceFileName);
+      setPdfBuffer(s.pdfBuffer);
+      setPdfPage(s.pdfPage);
+      setPdfTotalPages(s.pdfTotalPages);
+      // stay on the note being corrected unless the step leaves this part or file
+      if (s.partIndex !== partIndex || s.sourceFileName !== sourceFileName) setSelected(null);
+      setTone(-1);
+    },
+    busy
+  );
+
+  // The note being corrected, in the current part; `tone` picks one note of a chord
+  const [selected, setSelected] = useState<NoteRef | null>(null);
+  const [tone, setTone] = useState(-1);
+  const select = (ref: NoteRef | null) => {
+    setSelected(ref);
+    setTone(-1);
+    if (ref) setChordMeasure(ref.measure);
+  };
+
+  const setMeasureChords = (slots: string[]) => {
+    const next = {
+      ...score,
+      measures: score.measures.map((m, i) => (i === chordIndex ? { ...m, chords: trimChords(slots) } : m))
+    };
+    setScore(next);
+    setJianpuText(exportScoreToJianpuText(next));
+    // the other staves of a full score carry the same chords
+    if (parts.length) setParts(parts.map((p) => ({ ...p, score: copyChords(next, p.score) })));
+  };
+
+  const editScore = (next: ScoreIR, ref: NoteRef) => {
+    if (next === score) return;
+    setScore(next);
+    setJianpuText(exportScoreToJianpuText(next));
+    setSelected(ref);
+  };
+  const handleNoteChange = (change: NoteChange) => {
+    if (!selected) return;
+    editScore(changeNote(score, selected, change, tone), selected);
+    if (change.kind === 'removeTone' || change.kind === 'rest') setTone(-1);
+  };
+  const handleNoteInsert = () => {
+    if (!selected) return;
+    setTone(-1);
+    editScore(insertNoteAfter(score, selected), { ...selected, event: selected.event + 1 });
+  };
+  const handleNoteDelete = () => {
+    if (!selected) return;
+    setTone(-1);
+    const next = deleteNote(score, selected);
+    const count = next.measures[selected.measure].events.length;
+    editScore(next, { ...selected, event: Math.min(selected.event, count - 1) });
+  };
+
+  const handleSheetClick = (e: React.MouseEvent) => {
+    const hit = (e.target as Element).closest('[data-note]');
+    if (!hit) return;
+    const [part, measure, event] = hit.getAttribute('data-note')!.split(':').map(Number);
+    // The chord-tone staff is made from the symbols: pick its measure for the chord boxes
+    if (showChordStaff && part === shownScores.length - 1) {
+      select(null);
+      setChordMeasure(measure);
+      return;
+    }
+    // In the full score, clicking another staff switches to that part
+    if (fullView && part !== partIndex) handlePartChange(part);
+    select({ measure, event });
+  };
+
+  const handleKey = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    // Text fields and lists keep their own keys
+    if (target.closest('input, textarea, select')) return;
+    const command = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    if (command && (key === 'z' || key === 'y')) {
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) history.redo();
+      else history.undo();
+      return;
+    }
+    if (command || e.altKey || !selected || !score.measures[selected.measure]?.events[selected.event]) return;
+    const vertical = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+    if (vertical) handleNoteChange({ kind: e.shiftKey ? 'octave' : 'step', delta: vertical });
+    else if (e.key === 'ArrowLeft') select(neighbourNote(score, selected, -1));
+    else if (e.key === 'ArrowRight') select(neighbourNote(score, selected, 1));
+    else if (/^[0-7]$/.test(e.key)) handleNoteChange({ kind: 'degree', degree: Number(e.key) });
+    else if (e.key === '.') handleNoteChange({ kind: 'dot' });
+    else if (e.key === 'Delete' || e.key === 'Backspace') handleNoteDelete();
+    else if (e.key === 'Escape') select(null);
+    else return;
+    e.preventDefault();
+  };
+  const keyHandler = useRef(handleKey);
+  keyHandler.current = handleKey;
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => keyHandler.current(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
+  // Mark the selected note on both sheets (saved files are rendered separately, without it)
+  useEffect(() => {
+    const key = selected ? `${fullView ? partIndex : 0}:${selected.measure}:${selected.event}` : '';
+    document.querySelectorAll('.sheet-paper .note-hit').forEach((el) => {
+      el.classList.toggle('selected', el.getAttribute('data-note') === key);
+    });
+  });
+
   const applyScore = (nextScore: ScoreIR, message: string) => {
     setScore(nextScore);
     setJianpuText(exportScoreToJianpuText(nextScore));
@@ -188,6 +352,8 @@ export default function App() {
 
   const handlePartChange = (next: number) => {
     // keep edits made to the part being left
+    history.tag('skip');
+    select(null);
     const kept = parts.map((p, i) => (i === partIndex ? { ...p, score } : p));
     setParts(kept);
     setPartIndex(next);
@@ -201,6 +367,7 @@ export default function App() {
   const handleSampleChange = (sampleId: string) => {
     const found = SAMPLE_SCORES.find((s) => s.id === sampleId);
     if (!found) return;
+    select(null);
     setParts([]);
     setSourcePreviewUrl(null);
     setSourceFileName(null);
@@ -231,6 +398,7 @@ export default function App() {
   };
 
   const handleTempoChange = (val: number) => {
+    history.tag('tempo');
     const clamped = Math.max(30, Math.min(240, val || 80));
     const updated: ScoreIR = { ...score, tempo: clamped };
     applyScore(updated, `${t.statusTempoChanged}: ♩ = ${clamped}`);
@@ -336,6 +504,7 @@ export default function App() {
     const name = file.name;
     const lower = name.toLowerCase();
     setBusy(true);
+    select(null);
     setSourceFileName(name);
     setParts([]);
 
@@ -392,6 +561,7 @@ export default function App() {
   const handlePdfPageSwitch = async (nextPage: number) => {
     if (!pdfBuffer || !sourceFileName || nextPage < 1 || nextPage > pdfTotalPages) return;
     setBusy(true);
+    select(null);
     try {
       setStatusMsg(`${t.statusPdfRender} (${nextPage}/${pdfTotalPages})`);
       const rendered = await renderPdfPage(pdfBuffer, nextPage, 2.0);
@@ -453,8 +623,21 @@ export default function App() {
     setStatusMsg(`${t.statusDownloaded}: ${defaultName}`);
   };
 
+  const exportSvg = (which: 'jianpu' | 'staff'): string => {
+    if (which === 'jianpu') return renderJianpuSvg(shownScores, EXPORT_WIDTH, noteNameStyle, view);
+    // VexFlow measures text, so the container has to be in the document
+    const holder = document.createElement('div');
+    holder.style.cssText = 'position:absolute;left:-10000px;top:0';
+    document.body.appendChild(holder);
+    try {
+      return renderStaffToElement(holder, shownScores, EXPORT_WIDTH, noteNameStyle, view);
+    } finally {
+      holder.remove();
+    }
+  };
+
   const handleExportPdf = async (which: 'jianpu' | 'staff') => {
-    const svg = which === 'jianpu' ? jianpuSvg : staffSvgRef.current;
+    const svg = exportSvg(which);
     const suffix = which === 'jianpu' ? 'jianpu' : 'staff';
     const fileName = `${score.title || 'score'}_${suffix}.pdf`;
 
@@ -481,7 +664,7 @@ export default function App() {
   };
 
   const handleExportPng = async (which: 'jianpu' | 'staff') => {
-    const svg = which === 'jianpu' ? jianpuSvg : staffSvgRef.current;
+    const svg = exportSvg(which);
     const suffix = which === 'jianpu' ? 'jianpu' : 'staff';
     const fileName = `${score.title || 'score'}_${suffix}.png`;
 
@@ -538,7 +721,8 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className="app-shell"
+      style={{ '--ui-scale': uiScale } as React.CSSProperties}>
       {/* Top Toolbar */}
       <header className={`topbar ${window.scoreBridge ? 'topbar-desktop' : ''}`}>
         <div className="topbar-left">
@@ -586,6 +770,22 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
+          <label className="ui-scale" title={t.textSize}>
+            <ALargeSmall size={16} color="#94a3b8" />
+            <select
+              className="select-input"
+              aria-label={t.textSize}
+              value={uiScale}
+              onChange={(e) => changeUiScale(Number(e.target.value))}
+            >
+              {UI_SCALES.map((v) => (
+                <option key={v} value={v}>
+                  {Math.round(v * 100)}%
+                </option>
+              ))}
+            </select>
+          </label>
+
           {/* Language Switcher: Korean / Simplified Chinese / English */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }} title={t.languageLabel}>
             <Globe size={14} color="#94a3b8" />
@@ -910,7 +1110,38 @@ export default function App() {
             </label>
           </div>
 
-          <div className="score-split">
+          <NoteBar
+            t={t}
+            score={score}
+            selected={selected}
+            tone={tone}
+            onTone={setTone}
+            onChange={handleNoteChange}
+            onInsert={handleNoteInsert}
+            onDelete={handleNoteDelete}
+            onClose={() => select(null)}
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            onUndo={history.undo}
+            onRedo={history.redo}
+          />
+
+          {score.measures.length > 0 && (
+            <ChordBar
+              key={chordIndex}
+              t={t}
+              number={score.measures[chordIndex].number}
+              chords={score.measures[chordIndex].chords ?? []}
+              onStep={(delta) =>
+                setChordMeasure(Math.max(0, Math.min(score.measures.length - 1, chordIndex + delta)))
+              }
+              onChange={setMeasureChords}
+              chordStaff={showChordStaff}
+              onToggleStaff={() => setShowChordStaff(!showChordStaff)}
+            />
+          )}
+
+          <div className="score-split" onClick={handleSheetClick}>
             {/* Jianpu Pane */}
             <section className="sheet-pane">
               <div className="sheet-header">
@@ -932,7 +1163,7 @@ export default function App() {
                         `${score.title || 'score'}_jianpu.svg`,
                         'svg',
                         'SVG Vector',
-                        jianpuSvg,
+                        exportSvg('jianpu'),
                         'image/svg+xml'
                       )
                     }
@@ -970,7 +1201,7 @@ export default function App() {
                         `${score.title || 'score'}_staff.svg`,
                         'svg',
                         'SVG Vector',
-                        staffSvgRef.current,
+                        exportSvg('staff'),
                         'image/svg+xml'
                       )
                     }
@@ -979,7 +1210,7 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <div className="sheet-scroll">
+              <div className="sheet-scroll" ref={staffScrollRef}>
                 <div className="sheet-paper">
                   <div ref={staffContainerRef} />
                 </div>

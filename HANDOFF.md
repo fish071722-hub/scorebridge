@@ -84,6 +84,14 @@ Chord symbols printed above the staff are not read.
 View options (2026-12-30): size (50–200%), measures per system (auto / 1–8) and "show all staves"
 apply to both renderers (`renderers/viewOptions.ts`). Full-score view comes from staff OMR parts only;
 percussion is shown as X in Jianpu. MusicXML export and playback still use the selected part.
+Note correction: click a note on either sheet (`core/noteEdit.ts`, `components/NoteBar.tsx`);
+undo/redo is `hooks/useHistory.ts`. Pitches move by scale degree, never by semitone.
+Sheets on screen are laid out to the pane width; saved files are re-rendered at 840.
+
+Chords: `Measure.chords` holds up to four symbols, one per quarter of the bar; text format
+`C: C _ G/B _ | Am |`. The chord-tone staff is derived on the fly (`buildChordToneScore`).
+MusicXML export does not write chord symbols.
+
 Web deployment: https://fish071722-hub.github.io/scorebridge/ (repo fish071722-hub/scorebridge).
 Every push to `main` redeploys through `.github/workflows/deploy-pages.yml`.
 

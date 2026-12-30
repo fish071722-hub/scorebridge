@@ -58,8 +58,8 @@ export interface Measure {
   barlineRight?: BarlineType;
   ending?: string;
   sectionMark?: string; // e.g. 'D.S.', 'Fine', 'Coda'
-  /** Chord symbol displayed above the measure (e.g. Cmaj7, Dm7, Gsus4, Bm7b5) */
-  chord?: string;
+  /** Chord symbols above the measure: up to 4, at each quarter of the bar ('' = empty slot) */
+  chords?: string[];
   /** True when OMR detected a beat/spacing mismatch and performed 2nd-pass re-inspection */
   rechecked?: boolean;
 }

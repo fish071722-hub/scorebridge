@@ -39,6 +39,8 @@ const d7: ChordToneDef = { semitones: 9, letters: 6 };
 const m7: ChordToneDef = { semitones: 10, letters: 6 };
 const M7: ChordToneDef = { semitones: 11, letters: 6 };
 const M9: ChordToneDef = { semitones: 14, letters: 8 };
+const M2: ChordToneDef = { semitones: 2, letters: 1 };
+const M6: ChordToneDef = { semitones: 9, letters: 5 };
 
 export const CHORD_ROOTS = [
   'C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'
@@ -56,7 +58,15 @@ export const CHORD_QUALITIES: ChordQualityDef[] = [
   { id: 'm7b5', label: 'm7b5', suffix: 'm7b5', tones: [R, m3, d5, m7] },
   { id: 'dim7', label: 'dim7', suffix: 'dim7', tones: [R, m3, d5, d7] },
   { id: 'add9', label: 'add9', suffix: 'add9', tones: [R, M3, P5, M9] },
-  { id: 'b5', label: 'b5', suffix: 'b5', tones: [R, M3, d5] }
+  { id: 'b5', label: 'b5', suffix: 'b5', tones: [R, M3, d5] },
+  { id: '6', label: '6', suffix: '6', tones: [R, M3, P5, M6] },
+  { id: 'm6', label: 'm6', suffix: 'm6', tones: [R, m3, P5, M6] },
+  { id: 'sus2', label: 'sus2', suffix: 'sus2', tones: [R, M2, P5] },
+  { id: '7sus4', label: '7sus4', suffix: '7sus4', tones: [R, P4, P5, m7] },
+  { id: '9', label: '9', suffix: '9', tones: [R, M3, P5, m7, M9] },
+  { id: 'maj9', label: 'maj9', suffix: 'maj9', tones: [R, M3, P5, M7, M9] },
+  { id: 'm9', label: 'm9', suffix: 'm9', tones: [R, m3, P5, m7, M9] },
+  { id: 'mmaj7', label: 'mM7', suffix: 'mM7', tones: [R, m3, P5, M7] }
 ];
 
 const NATURAL_SEMITONES = [0, 2, 4, 5, 7, 9, 11];
@@ -92,7 +102,16 @@ function matchQuality(qRaw: string): ChordQualityDef | null {
   const lower = q.toLowerCase();
   const byId = (id: string) => CHORD_QUALITIES.find((c) => c.id === id)!;
 
-  if (q === '' || lower === 'maj' || lower === 'major' || lower === 'M') return byId('maj');
+  // capital M means major, so look at it before lower-casing
+  if (q === '' || q === 'M' || lower === 'maj' || lower === 'major') return byId('maj');
+  if (q === 'mM7' || lower === 'mmaj7' || lower === 'minmaj7') return byId('mmaj7');
+  if (q === 'M9' || lower === 'maj9') return byId('maj9');
+  if (lower === 'm9' || lower === 'min9') return byId('m9');
+  if (lower === 'm6' || lower === 'min6') return byId('m6');
+  if (lower === '6') return byId('6');
+  if (lower === 'sus2') return byId('sus2');
+  if (lower === '7sus4' || lower === '7sus') return byId('7sus4');
+  if (lower === '9') return byId('9');
   if (q === 'M7' || lower === 'maj7' || lower === 'major7' || lower === 'ma7') return byId('maj7');
   if (lower === 'm7b5' || lower === 'min7b5' || lower === '-7b5' || lower === 'm7-5') return byId('m7b5');
   if (lower === 'm7' || lower === 'min7' || lower === '-7' || lower === 'mi7') return byId('m7');
@@ -118,7 +137,10 @@ export function parseChordSymbol(raw: string): ParsedChord | null {
 
   const rootLetter = m[1].toUpperCase() as (typeof STEP_NAMES)[number];
   const rootAlter = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0;
-  const quality = matchQuality(m[3] || '');
+  const [qualityText, bassText, ...extra] = (m[3] || '').split('/');
+  const bass = bassText === undefined ? null : bassText.trim().match(/^([A-Ga-g])(#|b)?$/);
+  if (extra.length || (bassText !== undefined && !bass)) return null;
+  const quality = matchQuality(qualityText);
   if (!quality) return null;
 
   const rootStep = STEP_NAMES.indexOf(rootLetter);
@@ -135,10 +157,18 @@ export function parseChordSymbol(raw: string): ParsedChord | null {
   });
 
   const root = `${rootLetter}${m[2] || ''}`;
+  let display = `${root}${quality.suffix}`;
+  if (bass) {
+    const step = bass[1].toUpperCase() as (typeof STEP_NAMES)[number];
+    const alter = bass[2] === '#' ? 1 : bass[2] === 'b' ? -1 : 0;
+    tones.unshift({ step, alter, octave: 3, midi: 48 + NATURAL_SEMITONES[STEP_NAMES.indexOf(step)] + alter });
+    display += `/${step}${bass[2] || ''}`;
+  }
+
   return {
     root,
     quality,
-    display: `${root}${quality.suffix}`,
+    display,
     tones,
     midiNotes: tones.map((t) => t.midi)
   };
@@ -184,7 +214,12 @@ export function prettyChord(symbol: string): string {
   const m = symbol.match(/^([A-G])([#b])?(.*)$/);
   if (!m) return symbol;
   const acc = m[2] === '#' ? '♯' : m[2] === 'b' ? '♭' : '';
-  return `${m[1]}${acc}${(m[3] || '').replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1')}`;
+  const rest = (m[3] || '')
+    .replace(/b(\d)/g, '♭$1')
+    .replace(/#(\d)/g, '♯$1')
+    .replace(/\/([A-G])b/, '/$1♭')
+    .replace(/\/([A-G])#/, '/$1♯');
+  return `${m[1]}${acc}${rest}`;
 }
 
 /**
@@ -247,7 +282,7 @@ export function buildChordSheetScore(
     const label = parsed ? parsed.display : rawSym;
     return {
       number: idx + 1,
-      chord: label,
+      chords: [label],
       barlineRight: idx === symbols.length - 1 ? 'final' : 'single',
       events: [buildChordEvent(label, keySignature, measureBeats)]
     };
@@ -282,7 +317,7 @@ export function applyChordsToExistingScore(progressionInput: string, score: Scor
       nextMeasures.push({
         ...existing,
         number: i + 1,
-        chord,
+        chords: chord ? [chord] : undefined,
         barlineRight:
           i === count - 1
             ? 'final'
@@ -293,7 +328,7 @@ export function applyChordsToExistingScore(progressionInput: string, score: Scor
     } else if (chord) {
       nextMeasures.push({
         number: i + 1,
-        chord,
+        chords: [chord],
         barlineRight: i === count - 1 ? 'final' : 'single',
         events: [buildChordEvent(chord, score.keySignature, measureBeats)]
       });
@@ -311,8 +346,9 @@ export function refreshChordVoicings(score: ScoreIR): ScoreIR {
   return {
     ...score,
     measures: score.measures.map((m) => {
-      if (!m.chord || !m.events.some((e) => e.chordTones && e.chordTones.length > 1)) return m;
-      const tones = chordSymbolToJianpuTones(m.chord, score.keySignature);
+      const single = m.chords?.length === 1 ? m.chords[0] : '';
+      if (!single || !m.events.some((e) => e.chordTones && e.chordTones.length > 1)) return m;
+      const tones = chordSymbolToJianpuTones(single, score.keySignature);
       if (tones.length === 0) return m;
       return {
         ...m,
@@ -330,4 +366,66 @@ export function refreshChordVoicings(score: ScoreIR): ScoreIR {
       };
     })
   };
+}
+
+export const CHORD_SLOTS = 4;
+
+/** Slots up to the last filled one, or undefined when the measure has no chord. */
+export function trimChords(slots: string[]): string[] | undefined {
+  const filled = Array.from({ length: CHORD_SLOTS }, (_, i) => slots[i] || '');
+  while (filled.length && !filled[filled.length - 1]) filled.pop();
+  return filled.length ? filled : undefined;
+}
+
+/** Chords belong to the song, not to one staff: copy them measure by measure. */
+export function copyChords(from: ScoreIR, to: ScoreIR): ScoreIR {
+  return { ...to, measures: to.measures.map((m, i) => ({ ...m, chords: from.measures[i]?.chords })) };
+}
+
+/** Longest single note values that add up to a length in quarter beats. */
+function splitBeats(beats: number): number[] {
+  const values = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.375, 0.25, 0.125];
+  const out: number[] = [];
+  let left = beats;
+  while (left > 0.0625) {
+    const value = values.find((v) => v <= left + 1e-6) ?? 0.125;
+    out.push(value);
+    left -= value;
+  }
+  return out;
+}
+
+/**
+ * A staff that spells out the tones of every chord symbol, each held until the
+ * next one. An empty first slot keeps the chord of the measure before.
+ */
+export function buildChordToneScore(score: ScoreIR): ScoreIR {
+  const barBeats = score.timeSignature.beats * (4 / score.timeSignature.beatType);
+  let held = '';
+
+  const measures: Measure[] = score.measures.map((m) => {
+    const starts = (m.chords ?? [])
+      .map((symbol, slot) => ({ symbol, at: (slot * barBeats) / CHORD_SLOTS }))
+      .filter((c) => c.symbol);
+    if (!starts.length || starts[0].at > 0) starts.unshift({ symbol: held, at: 0 });
+    held = starts[starts.length - 1].symbol;
+
+    const events: NoteEvent[] = starts.flatMap((chord, i) => {
+      const lengths = splitBeats((starts[i + 1]?.at ?? barBeats) - chord.at);
+      return lengths.map((length, part): NoteEvent => {
+        if (!parseChordSymbol(chord.symbol)) {
+          return { id: nextNoteId(), type: 'rest', degree: 0, accidental: null, octaveOffset: 0, ...beatsToDuration(length) };
+        }
+        return {
+          ...buildChordEvent(chord.symbol, score.keySignature, length),
+          tieStart: part < lengths.length - 1 || undefined,
+          tieEnd: part > 0 || undefined
+        };
+      });
+    });
+
+    return { number: m.number, events, barlineLeft: m.barlineLeft, barlineRight: m.barlineRight, chords: m.chords };
+  });
+
+  return { ...score, clef: 'treble', measures };
 }

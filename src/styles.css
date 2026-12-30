@@ -230,7 +230,7 @@ body,
 
 .control-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -298,7 +298,7 @@ body,
 
 .score-split {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 14px;
   padding: 14px;
   flex: 1;
@@ -317,6 +317,7 @@ body,
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   overflow: hidden;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -349,8 +350,8 @@ body,
   background: #e2e8f0;
   padding: 16px;
   display: flex;
-  justify-content: center;
   align-items: flex-start;
+  scrollbar-gutter: stable;
 }
 
 .sheet-paper {
@@ -358,13 +359,13 @@ body,
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
   padding: 8px;
-  max-width: 100%;
+  /* centred, and still reachable by scrolling when wider than the pane */
+  margin: 0 auto;
+  flex: none;
 }
 
 .sheet-paper svg {
   display: block;
-  max-width: 100%;
-  height: auto;
 }
 
 .progress-pill {
@@ -463,7 +464,7 @@ body,
 /* Small laptop / tablet: the two sheets sit one above the other */
 @media (max-width: 1180px) {
   .score-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: minmax(420px, 1fr);
     overflow-y: auto;
   }
@@ -560,7 +561,7 @@ body,
 
   .sheet-scroll {
     padding: 8px;
-    overflow: visible;
+    overflow-x: auto;
   }
 
   /* 16px keeps iOS from zooming the page when a field is focused */
@@ -568,6 +569,186 @@ body,
   .num-input,
   .chord-input,
   .editor-textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .score-split,
+  .score-area {
+    min-width: 0;
+    max-width: 100vw;
+  }
+}
+
+.note-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 7px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 12px;
+}
+
+.note-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.note-bar .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.note-hint,
+.note-beats {
+  color: var(--text-secondary);
+}
+
+.note-beats.warn {
+  color: var(--warning);
+  font-weight: 700;
+}
+
+.sheet-paper .note-hit {
+  cursor: pointer;
+}
+
+.sheet-paper .note-hit:hover {
+  fill: rgba(2, 132, 199, 0.12);
+}
+
+.sheet-paper .note-hit.selected {
+  fill: rgba(2, 132, 199, 0.28);
+}
+
+@media (max-width: 760px) {
+  /* the sheets are far below the toolbar on a phone: keep the note controls in reach */
+  .note-bar.has-selection {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-subtle);
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+}
+
+/* Interface text size: the toolbars and panels scale, the sheets keep their own zoom */
+.topbar,
+.sidebar,
+.status-bar,
+.view-bar,
+.note-bar > *,
+.sheet-header {
+  zoom: var(--ui-scale, 1);
+}
+
+.ui-scale {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (min-width: 1181px) {
+  .workspace {
+    grid-template-columns: min(calc(320px * var(--ui-scale, 1)), 34vw) 1fr;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1180px) {
+  .workspace {
+    grid-template-columns: min(calc(280px * var(--ui-scale, 1)), 38vw) 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .topbar-right {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+.field {
+  min-width: 0;
+}
+
+.field .select-input,
+.field .num-input {
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .view-item input[type='range'] {
+    width: 110px;
+    min-width: 0;
+  }
+}
+
+.chord-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 7px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 12px;
+  zoom: var(--ui-scale, 1);
+}
+
+.chord-measure {
+  min-width: 48px;
+  text-align: center;
+}
+
+.chord-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 74px);
+  gap: 4px;
+}
+
+.chord-slot {
+  width: 100%;
+  min-width: 0;
+  background: #0f172a;
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.chord-slot.active {
+  border-color: var(--accent);
+}
+
+.chord-slot.invalid {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.chord-error {
+  color: var(--warning);
+}
+
+@media (max-width: 760px) {
+  .chord-bar {
+    padding: 8px 12px;
+  }
+
+  .chord-slots {
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .chord-slot {
     font-size: 16px;
   }
 }

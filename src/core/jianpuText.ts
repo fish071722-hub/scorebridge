@@ -8,6 +8,7 @@ import {
   NoteEvent,
   ScoreIR
 } from './types';
+import { trimChords } from './chords';
 
 /**
  * Jianpu Text DSL Specification (matches standard Jianpu & Naver blog rules):
@@ -114,9 +115,15 @@ export function parseJianpuText(text: string): ScoreIR {
 
   for (const entry of musicLines) {
     const rawLine = entry.music;
-    const chordTokens = entry.chords
-      ? entry.chords.replace(/\|/g, ' ').split(/\s+/).filter(Boolean)
-      : [];
+    // "C: C _ G _ | Am" gives up to four chords per measure; without barlines, one each
+    const chordTokens: string[][] = !entry.chords
+      ? []
+      : entry.chords.includes('|')
+        ? entry.chords
+            .replace(/\|\s*$/, '')
+            .split('|')
+            .map((segment) => segment.split(/\s+/).filter(Boolean))
+        : entry.chords.split(/\s+/).filter(Boolean).map((token) => [token]);
     let chordIdx = 0;
     const lyricTokens = entry.lyrics
       ? entry.lyrics.split(/\s+/).filter(Boolean)
@@ -131,13 +138,13 @@ export function parseJianpuText(text: string): ScoreIR {
 
     const flushMeasure = (barRight?: BarlineType) => {
       if (currentEvents.length > 0) {
-        const chordSym = chordIdx < chordTokens.length ? chordTokens[chordIdx++] : undefined;
+        const slots = chordTokens[chordIdx++] ?? [];
         measures.push({
           number: measureNum++,
           events: currentEvents,
           barlineLeft: pendingBarLeft,
           barlineRight: barRight || 'single',
-          chord: chordSym && chordSym !== '_' && chordSym !== '-' ? chordSym : undefined
+          chords: trimChords(slots.map((s) => (s === '_' || s === '-' ? '' : s)))
         });
         currentEvents = [];
         pendingBarLeft = undefined;
@@ -350,9 +357,9 @@ export function exportScoreToJianpuText(score: ScoreIR): string {
     let hasChords = false;
 
     for (const m of chunk) {
-      if (m.chord) {
+      if (m.chords?.length) {
         hasChords = true;
-        chordParts.push(m.chord);
+        chordParts.push(m.chords.map((c) => c || '_').join(' '));
       } else {
         chordParts.push('_');
       }
@@ -379,7 +386,7 @@ export function exportScoreToJianpuText(score: ScoreIR): string {
     }
 
     if (hasChords) {
-      header.push(`C: ${chordParts.join(' | ')}`);
+      header.push(`C: ${chordParts.join(' | ')} |`);
     }
     header.push(parts.join(' '));
     if (hasLyrics) {
