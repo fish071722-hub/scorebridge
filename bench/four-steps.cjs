@@ -30,4 +30,8 @@ let failed = 0;
   console.log(`${name.padEnd(7)} exact measures ${ok}/16 (read ${got.length})`);
   if (ok !== 16 || got.length !== 16) failed++;
 });
+const chords = Object.fromEntries((out.match(/^chords (.*)$/m)?.[1] || '').split(' ').map((c) => c.split('=')));
+const names = ['C', 'Am', 'F', 'G'];
+const hit = Array.from({ length: 16 }, (_, i) => chords[i + 1] === names[i % 4]).filter(Boolean).length;
+console.log(`chords  measures right ${hit}/16`);
 process.exit(failed ? 1 : 0);

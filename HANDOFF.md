@@ -90,7 +90,11 @@ Sheets on screen are laid out to the pane width; saved files are re-rendered at 
 
 Chords: `Measure.chords` holds up to four symbols, one per quarter of the bar; text format
 `C: C _ G/B _ | Am |`. The chord-tone staff is derived on the fly (`buildChordToneScore`).
-MusicXML export does not write chord symbols.
+MusicXML export/import carries them as <harmony> elements.
+Printed chords are read by `core/omr/chordOcr.ts` (PDF text, else Tesseract per word).
+Measure with `node bench/four-steps.cjs` (16/16) and
+`BENCH_CHORDS=1 npx electron bench/run.cjs` (165/176 on 2026-12-30; '#' can be lost in small print).
+The PDF-text path is untested.
 
 Web deployment: https://fish071722-hub.github.io/scorebridge/ (repo fish071722-hub/scorebridge).
 Every push to `main` redeploys through `.github/workflows/deploy-pages.yml`.

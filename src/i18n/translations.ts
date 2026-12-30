@@ -21,6 +21,9 @@ export interface Translations {
   tempoLabel: string;
   clefLabel: string;
   partLabel: string;
+  statusChordOcr: string;
+  chordsRead: (n: number) => string;
+  chordsFailed: string;
   chordBarLabel: string;
   chordPrev: string;
   chordNext: string;
@@ -120,6 +123,9 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     tempoLabel: '템포 (♩=BPM)',
     clefLabel: '음자리표',
     partLabel: '파트 (합주보의 몇 번째 단)',
+    statusChordOcr: '악보의 코드 이름을 읽는 중... (토큰 0)',
+    chordsRead: (n) => `코드 ${n}개를 읽었습니다. 틀린 곳은 코드 칸에서 고쳐 주세요.`,
+    chordsFailed: '코드 이름은 읽지 못했습니다 (첫 사용에는 인터넷이 필요합니다).',
     chordBarLabel: '코드',
     chordPrev: '이전 마디',
     chordNext: '다음 마디',
@@ -219,6 +225,9 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     tempoLabel: '速度 (♩=BPM)',
     clefLabel: '谱号',
     partLabel: '声部（总谱中的第几行）',
+    statusChordOcr: '正在读取乐谱上的和弦... (0 Token)',
+    chordsRead: (n) => `读到 ${n} 个和弦，有误请在和弦格中修改。`,
+    chordsFailed: '未能读取和弦（首次使用需要联网）。',
     chordBarLabel: '和弦',
     chordPrev: '上一小节',
     chordNext: '下一小节',
@@ -318,6 +327,9 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     tempoLabel: 'Tempo (♩=BPM)',
     clefLabel: 'Clef',
     partLabel: 'Part (staff in the full score)',
+    statusChordOcr: 'Reading printed chord symbols... (0 tokens)',
+    chordsRead: (n) => `Read ${n} chord symbols; correct any in the chord boxes.`,
+    chordsFailed: 'Chord symbols could not be read (the first use needs internet).',
     chordBarLabel: 'Chords',
     chordPrev: 'Previous measure',
     chordNext: 'Next measure',

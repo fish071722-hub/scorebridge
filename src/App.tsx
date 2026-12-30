@@ -29,6 +29,7 @@ import {
   SAMPLE_SCORES
 } from './core/jianpuText';
 import { exportScoreToMusicXml, parseMusicXmlFile } from './core/musicxml';
+import { readChordSymbols } from './core/omr/chordOcr';
 import { autoDetectScoreType } from './core/omr/imageUtils';
 import { recognizeJianpuCanvas } from './core/omr/jianpuOmr';
 import { loadImageToCanvas, renderPdfPage } from './core/omr/pdfLoader';
@@ -475,9 +476,27 @@ export default function App() {
               res.detectedNotes,
               res.recheckedMeasures || 0
             );
-      setParts(res.parts ?? []);
+      // Chord symbols printed above the staves; the notes stand even if this fails
+      let chords = new Map<number, string[]>();
+      let note = '';
+      if (res.layout && res.detectedSystems) {
+        setStatusMsg(t.statusChordOcr);
+        try {
+          const bar = res.score.timeSignature.beats * (4 / res.score.timeSignature.beatType);
+          chords = await readChordSymbols(res.layout, bar, pdfTextTokens);
+          const count = [...chords.values()].flat().filter(Boolean).length;
+          note = ` ${t.chordsRead(count)}`;
+        } catch {
+          note = ` ${t.chordsFailed}`;
+        }
+      }
+      const withChords = (score: ScoreIR): ScoreIR => ({
+        ...score,
+        measures: score.measures.map((m, i) => ({ ...m, chords: chords.get(i) }))
+      });
+      setParts((res.parts ?? []).map((p) => ({ ...p, score: withChords(p.score) })));
       setPartIndex(0);
-      applyScore(res.score, msg);
+      applyScore(withChords(res.score), msg + note);
     } else {
       setStatusMsg(t.statusJianpuOmr);
       setParts([]);

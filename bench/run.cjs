@@ -13,7 +13,7 @@ app.whenReady().then(async () => {
     const dump = process.env.BENCH_DUMP; // "suite-condition:/path/out.png"
     const [which, png] = dump ? dump.split(':') : [];
     const image = process.env.BENCH_IMAGE;
-    await win.loadFile(path.join(outDir, 'index.html'), image ? { hash: 'image' } : process.env.BENCH_TEMPLATES ? { hash: 'templates' } : which ? { hash: `dump-${which}` } : undefined);
+    await win.loadFile(path.join(outDir, 'index.html'), image ? { hash: 'image' } : process.env.BENCH_CHORDS ? { hash: 'chords' } : process.env.BENCH_TEMPLATES ? { hash: 'templates' } : which ? { hash: `dump-${which}` } : undefined);
     if (image) {
       const ext = path.extname(image).slice(1).replace('jpg', 'jpeg');
       const url = `data:image/${ext};base64,${fs.readFileSync(image).toString('base64')}`;

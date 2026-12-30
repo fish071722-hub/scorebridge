@@ -1,6 +1,8 @@
 /** Offline staff-OMR accuracy benchmark: render known scores -> rasterize -> recognize -> compare. */
 import { makeTemplates, testTimeSignatures } from './timesig';
 import { renderStaffToElement } from '../src/renderers/staffSvg';
+import { loadImageToCanvas } from '../src/core/omr/pdfLoader';
+import { readChordSymbols } from '../src/core/omr/chordOcr';
 import { recognizeStaffCanvas } from '../src/core/omr/staffOmr';
 import { binarizeAdaptive, binarizeCanvas, detectStaffSystems } from '../src/core/omr/imageUtils';
 import { durationToBeats, getKeyInfoByTonic, Measure, NoteDuration, NoteEvent, ScoreIR } from '../src/core/types';
@@ -184,19 +186,56 @@ const row = (name: string, t: Tally) =>
 
 async function main() {
   if (location.hash === '#image') {
-    const img = new Image();
-    img.src = (window as any).__imageUrl ?? (await new Promise<string>((done) => ((window as any).__setImage = done)));
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    canvas.getContext('2d', { willReadFrequently: true })!.drawImage(img, 0, 0);
+    const url: string = (window as any).__imageUrl ?? (await new Promise<string>((done) => ((window as any).__setImage = done)));
+    const { canvas } = await loadImageToCanvas(await (await fetch(url)).blob());
+    const img = canvas;
     const bin = binarizeAdaptive(canvas);
     const systems = detectStaffSystems(bin);
     const res = recognizeStaffCanvas(canvas, {});
     const names = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
     const txt = (m: Measure) => m.events.map((n) => (n.type === 'rest' ? 'r' : (n.chordTones ?? [n]).map((t) => `${t.degree}${t.accidental ?? ''}@${t.octaveOffset}`).join('+')) + ':' + durKey(n)).join(' ');
-    (window as any).__result = `${img.width}x${img.height} staves=${systems.length} space=${systems.map((y) => y.staffSpace.toFixed(1))}\n${res.score.timeSignature.beats}/${res.score.timeSignature.beatType} 1=${res.score.keySignature.tonic}\n${res.parts!.map((p) => `== staff ${p.staff} ${p.clef} (${p.score.measures.length} measures)\n` + p.score.measures.map((m) => m.number + ': ' + txt(m)).join('\n')).join('\n')}`;
+    const read = await readChordSymbols(res.layout!, 4);
+    const chordLine = [...read.entries()].sort((a, b) => a[0] - b[0]).map(([m, c]) => `${m + 1}=${c.join(',')}`).join(' ');
+    (window as any).__result = `chords ${chordLine}\n${img.width}x${img.height} staves=${systems.length} space=${systems.map((y) => y.staffSpace.toFixed(1))}\n${res.score.timeSignature.beats}/${res.score.timeSignature.beatType} 1=${res.score.keySignature.tonic}\n${res.parts!.map((p) => `== staff ${p.staff} ${p.clef} (${p.score.measures.length} measures)\n` + p.score.measures.map((m) => m.number + ': ' + txt(m)).join('\n')).join('\n')}`;
+    return;
+  }
+  if (location.hash === '#chords') {
+    // Printed chords of many kinds, at different beats, read back from the page
+    const symbols = ['C', 'Am', 'F', 'G7', 'Dm7', 'Em', 'Bb', 'F#m', 'Cmaj7', 'Gsus4', 'Bdim', 'Eb', 'A7', 'D/F#', 'G/B', 'Fm6', 'Cadd9', 'Ab', 'Bm7b5', 'E7'];
+    const patterns = [[0], [0, 2], [0], [0, 1, 2, 3], [0], [0, 2]];
+    const lines: string[] = [];
+    let total = 0;
+    let right = 0;
+    let extra = 0;
+    for (const [si, seed] of [[0, 1000], [1, 1010], [2, 1020]] as const) {
+      const truth = makeScore(SUITES[si], seed);
+      let n = si * 5;
+      truth.measures = truth.measures.map((m, i) => {
+        const chords: string[] = [];
+        for (const slot of patterns[(i + si) % patterns.length]) chords[slot] = symbols[n++ % symbols.length];
+        return { ...m, chords: Array.from(chords, (c) => c ?? '') };
+      });
+      for (const [ci, cond] of CONDITIONS.entries()) {
+        const canvas = await rasterize(truth, cond, seed);
+        const res = recognizeStaffCanvas(canvas, {});
+        const bar = res.score.timeSignature.beats * (4 / res.score.timeSignature.beatType);
+        const read = await readChordSymbols(res.layout!, bar);
+        let ok = 0;
+        let all = 0;
+        truth.measures.forEach((m, i) => {
+          m.chords!.forEach((c, slot) => {
+            if (!c) return;
+            all++;
+            if (read.get(i)?.[slot] === c) ok++;
+          });
+          extra += (read.get(i) ?? []).filter((c, slot) => c && !m.chords![slot]).length;
+        });
+        total += all;
+        right += ok;
+        lines.push(`suite ${si} condition ${ci}: ${ok}/${all}  e.g. ${[0, 1, 3].map((i) => `${(truth.measures[i].chords ?? []).join(',')} -> ${(read.get(i) ?? []).join(',')}`).join(' ; ')}`);
+      }
+    }
+    (window as any).__result = `${lines.join('\n')}\nCHORDS right symbol in right slot ${right}/${total}, spurious ${extra}`;
     return;
   }
   if (location.hash === '#templates') {

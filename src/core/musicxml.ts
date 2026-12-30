@@ -1,3 +1,4 @@
+import { CHORD_QUALITIES, CHORD_SLOTS, parseChordSymbol, trimChords } from './chords';
 import JSZip from 'jszip';
 import {
   Accidental,
@@ -229,7 +230,8 @@ export function parseMusicXmlString(xmlText: string, fallbackTitle = 'Untitled S
       events,
       barlineLeft,
       barlineRight,
-      ending
+      ending,
+      chords: readHarmonies(mNode, divisions, beats * (4 / beatType))
     });
   });
 
@@ -293,6 +295,111 @@ function escapeXml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+/** MusicXML <kind> for each chord quality; `add` / `alter` are extra <degree> elements. */
+const HARMONY_KINDS: Record<string, { kind: string; add?: [number, number]; alter?: [number, number] }> = {
+  maj: { kind: 'major' },
+  min: { kind: 'minor' },
+  maj7: { kind: 'major-seventh' },
+  m7: { kind: 'minor-seventh' },
+  '7': { kind: 'dominant' },
+  sus4: { kind: 'suspended-fourth' },
+  dim: { kind: 'diminished' },
+  aug: { kind: 'augmented' },
+  m7b5: { kind: 'half-diminished' },
+  dim7: { kind: 'diminished-seventh' },
+  add9: { kind: 'major', add: [9, 0] },
+  b5: { kind: 'major', alter: [5, -1] },
+  '6': { kind: 'major-sixth' },
+  m6: { kind: 'minor-sixth' },
+  sus2: { kind: 'suspended-second' },
+  '7sus4': { kind: 'suspended-fourth', add: [7, 0] },
+  '9': { kind: 'dominant-ninth' },
+  maj9: { kind: 'major-ninth' },
+  m9: { kind: 'minor-ninth' },
+  mmaj7: { kind: 'major-minor' }
+};
+
+function harmonyXml(symbol: string, offset: number): string[] {
+  const parsed = parseChordSymbol(symbol);
+  if (!parsed) return [];
+  const { kind, add, alter } = HARMONY_KINDS[parsed.quality.id];
+  const pitch = (tag: 'root' | 'bass', name: string) => {
+    const shift = name[1] === '#' ? 1 : name[1] === 'b' ? -1 : 0;
+    return [
+      `        <${tag}>`,
+      `          <${tag}-step>${name[0]}</${tag}-step>`,
+      ...(shift ? [`          <${tag}-alter>${shift}</${tag}-alter>`] : []),
+      `        </${tag}>`
+    ];
+  };
+  const degree = (value: number, shift: number, type: 'add' | 'alter') => [
+    '        <degree>',
+    `          <degree-value>${value}</degree-value>`,
+    `          <degree-alter>${shift}</degree-alter>`,
+    `          <degree-type>${type}</degree-type>`,
+    '        </degree>'
+  ];
+  const bass = parsed.display.split('/')[1];
+  return [
+    '      <harmony>',
+    ...pitch('root', parsed.root),
+    `        <kind text="${escapeXml(parsed.quality.suffix)}">${kind}</kind>`,
+    ...(bass ? pitch('bass', bass) : []),
+    ...(add ? degree(add[0], add[1], 'add') : []),
+    ...(alter ? degree(alter[0], alter[1], 'alter') : []),
+    ...(offset ? [`        <offset>${offset}</offset>`] : []),
+    '      </harmony>'
+  ];
+}
+
+/** The chord symbol a <harmony> element stands for, or null when unsupported. */
+function harmonySymbol(node: Element): string | null {
+  const text = (selector: string) => node.querySelector(selector)?.textContent?.trim();
+  const name = (tag: 'root' | 'bass') => {
+    const step = text(`${tag} > ${tag}-step`);
+    if (!step) return '';
+    const alter = Number(text(`${tag} > ${tag}-alter`) || 0);
+    return step + (alter > 0 ? '#' : alter < 0 ? 'b' : '');
+  };
+  const root = name('root');
+  const kind = text(':scope > kind');
+  if (!root || !kind || kind === 'none') return null;
+  const bass = name('bass');
+  const slash = bass ? `/${bass}` : '';
+  // The printed suffix is the most exact description when we understand it
+  const written = node.querySelector(':scope > kind')?.getAttribute('text');
+  const fromText = written === null || written === undefined ? null : parseChordSymbol(root + written + slash);
+  const degree = text('degree > degree-value');
+  const found = Object.entries(HARMONY_KINDS).find(
+    ([, k]) => k.kind === kind && String(k.add?.[0] ?? k.alter?.[0] ?? '') === (degree ?? '')
+  ) ?? Object.entries(HARMONY_KINDS).find(([, k]) => k.kind === kind && !k.add && !k.alter);
+  const quality = found && CHORD_QUALITIES.find((q) => q.id === found[0]);
+  return fromText?.display ?? (quality ? parseChordSymbol(root + quality.suffix + slash)?.display ?? null : null);
+}
+
+/** Chord symbols of one measure, placed in the quarter of the bar where they sound. */
+function readHarmonies(measure: Element, divisions: number, barBeats: number): string[] | undefined {
+  const slots: string[] = [];
+  let position = 0;
+  for (const node of Array.from(measure.children)) {
+    const duration = Number(node.querySelector(':scope > duration')?.textContent || 0);
+    if (node.tagName === 'note') {
+      if (!node.querySelector('chord') && !node.querySelector('grace')) position += duration;
+    } else if (node.tagName === 'backup') position -= duration;
+    else if (node.tagName === 'forward') position += duration;
+    else if (node.tagName === 'harmony') {
+      const symbol = harmonySymbol(node);
+      if (!symbol) continue;
+      const offset = Number(node.querySelector(':scope > offset')?.textContent || 0);
+      const beat = (position + offset) / divisions;
+      let slot = Math.max(0, Math.min(CHORD_SLOTS - 1, Math.round((beat / barBeats) * CHORD_SLOTS)));
+      while (slot < CHORD_SLOTS && slots[slot]) slot++;
+      if (slot < CHORD_SLOTS) slots[slot] = symbol;
+    }
+  }
+  return trimChords(slots);
 }
 
 /**
@@ -366,6 +473,12 @@ export function exportScoreToMusicXml(score: ScoreIR): string {
       lines.push('        <repeat direction="forward"/>');
       lines.push('      </barline>');
     }
+
+    // Chord symbols: each sits `offset` divisions after the start of the bar
+    const barUnits = score.timeSignature.beats * (4 / score.timeSignature.beatType) * divisions;
+    measure.chords?.forEach((symbol, slot) => {
+      if (symbol) lines.push(...harmonyXml(symbol, Math.round((slot / CHORD_SLOTS) * barUnits)));
+    });
 
     for (const ev of measure.events) {
       const durUnits = Math.max(1, Math.round(durationToBeats(ev.duration, ev.dotted) * divisions));

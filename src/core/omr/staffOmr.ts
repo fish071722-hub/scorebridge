@@ -42,7 +42,34 @@ export interface OmrPart {
   score: ScoreIR;
 }
 
+/** Where one measure sits on the page, to place text read from above it. */
+export interface MeasureSpot {
+  measure: number;
+  from: number;
+  to: number;
+  /** Note positions and the beat (in quarters) each one falls on */
+  points: Array<{ x: number; beat: number }>;
+}
+
+/** One system, in the coordinates of the processed page. */
+export interface SystemLayout {
+  /** Top line of the top staff, and its line spacing */
+  top: number;
+  space: number;
+  /** Lowest line of the system above, or 0 */
+  above: number;
+  measures: MeasureSpot[];
+}
+
+export interface OmrLayout {
+  page: HTMLCanvasElement;
+  /** Processed page size relative to the input canvas */
+  scale: number;
+  systems: SystemLayout[];
+}
+
 export interface OmrResult {
+  layout?: OmrLayout;
   /** The first pitched part */
   score: ScoreIR;
   /** Every staff of the system, percussion included */
@@ -118,7 +145,15 @@ export function recognizeStaffCanvas(
   /** Keyed by staff position within its system */
   const tracks = new Map<number, { clef: ScoreIR['clef']; measures: Symbol_[][] }>();
   let flat = 0;
+  const layouts: SystemLayout[] = [];
   systems.forEach((system, systemIdx) => {
+    const layout: SystemLayout = {
+      top: system[0].lines[0],
+      space: system[0].staffSpace,
+      above: systemIdx ? systems[systemIdx - 1][systems[systemIdx - 1].length - 1].lines[4] : 0,
+      measures: []
+    };
+    layouts.push(layout);
     system.forEach((sys, staffIdx) => {
       const s = sys.staffSpace;
       const i = flat++;
@@ -143,10 +178,20 @@ export function recognizeStaffCanvas(
       const staffClef = read.clef ?? track.clef;
       // percussion notes sit where the same letters sit on a treble staff
       const pitchClef = staffClef === 'bass' ? 'bass' : 'treble';
-      for (const measure of read.measures) {
+      read.measures.forEach((measure, n) => {
         for (const sym of measure) sym.clef = pitchClef;
+        // Measures are numbered by the top staff; the others only add note positions
+        if (staffIdx === 0) {
+          layout.measures.push({ measure: track.measures.length, ...read.spans[n], points: [] });
+        }
+        const spot = layout.measures[n];
+        let beat = 0;
+        for (const sym of measure) {
+          spot?.points.push({ x: sym.x, beat });
+          beat += durationToBeats(sym.duration, sym.dotted);
+        }
         track.measures.push(measure);
-      }
+      });
       tracks.set(staffIdx, track);
     });
   });
@@ -209,6 +254,7 @@ export function recognizeStaffCanvas(
   const main = built.find((b) => b.clef !== 'percussion') ?? built[0] ?? buildScore({ clef, measures: [] });
 
   return {
+    layout: { page, scale: page.width / canvas.width, systems: layouts },
     score: main.score,
     parts: built.map(({ staff, clef: partClef, score }) => ({ staff, clef: partClef, score })),
     summary: staves.length
@@ -651,6 +697,8 @@ function readSystem(
   joined: boolean
 ): {
   measures: Symbol_[][];
+  /** Left and right edge of each entry in `measures` */
+  spans: Array<{ from: number; to: number }>;
   fifths: number;
   time: { beats: number; beatType: number } | null;
   clef: ClefKind | null;
@@ -804,14 +852,19 @@ function readSystem(
 
   const bounds = [...barXs, Infinity];
   const measures: Symbol_[][] = [];
+  const spans: Array<{ from: number; to: number }> = [];
   let from = -Infinity;
   for (const bar of bounds) {
     const inside = symbols.filter((sym) => sym.x > from && sym.x <= bar);
-    if (inside.length) measures.push(inside);
+    if (inside.length) {
+      measures.push(inside);
+      spans.push({ from: Math.max(from, musicStart), to: Math.min(bar, sys.xEnd) });
+    }
     from = bar;
   }
   return {
     measures,
+    spans,
     fifths,
     time: time && { beats: time.beats, beatType: time.beatType },
     clef: clef?.kind ?? null
