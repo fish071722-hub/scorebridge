@@ -47,6 +47,8 @@ function loadInitialLang(): AppLang {
   return 'ko';
 }
 
+const NARROW_QUERY = '(max-width: 760px)';
+
 function loadViewOptions(): Required<ViewOptions> {
   try {
     const saved = JSON.parse(localStorage.getItem('scorebridge_view') || '{}');
@@ -100,6 +102,17 @@ export default function App() {
     }
   };
 
+  // Phones lay the sheets out on a narrower page so the notes stay readable
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_QUERY);
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const pageWidth = narrow ? 420 : 840;
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const staffContainerRef = useRef<HTMLDivElement | null>(null);
   const staffSvgRef = useRef<string>('');
@@ -137,8 +150,8 @@ export default function App() {
   }, [showAllParts, parts, partIndex, score]);
 
   const jianpuSvg = useMemo(
-    () => renderJianpuSvg(shownScores, 840, noteNameStyle, view),
-    [shownScores, noteNameStyle, view]
+    () => renderJianpuSvg(shownScores, pageWidth, noteNameStyle, view),
+    [shownScores, pageWidth, noteNameStyle, view]
   );
 
   useEffect(() => {
@@ -146,12 +159,12 @@ export default function App() {
       staffSvgRef.current = renderStaffToElement(
         staffContainerRef.current,
         shownScores,
-        840,
+        pageWidth,
         noteNameStyle,
         view
       );
     }
-  }, [shownScores, noteNameStyle, view]);
+  }, [shownScores, pageWidth, noteNameStyle, view]);
 
   useEffect(() => {
     return () => audioPlayer.stop();
@@ -460,7 +473,7 @@ export default function App() {
     const w = window.open('', '_blank');
     if (w) {
       w.document.write(
-        `<!doctype html><html><body style="margin:0;background:#fff">${svg}</body></html>`
+        `<!doctype html><html><head><style>svg{width:100%;height:auto}</style></head><body style="margin:0;background:#fff">${svg}</body></html>`
       );
       w.document.close();
       w.print();
@@ -481,7 +494,8 @@ export default function App() {
         el.onerror = reject;
         el.src = url;
       });
-      const scale = 2;
+      // at least 1680px wide, also when the sheet was laid out for a phone
+      const scale = Math.max(2, 1680 / img.width);
       const canvas = document.createElement('canvas');
       canvas.width = img.width * scale;
       canvas.height = img.height * scale;
@@ -526,7 +540,7 @@ export default function App() {
   return (
     <div className="app-shell">
       {/* Top Toolbar */}
-      <header className="topbar">
+      <header className={`topbar ${window.scoreBridge ? 'topbar-desktop' : ''}`}>
         <div className="topbar-left">
           <div className="brand">
             <Music size={18} color="#38bdf8" />
